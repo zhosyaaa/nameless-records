@@ -3,6 +3,9 @@
   "version": "2.0.0",
   "description": "Nameless Records Distribution Platform",
   "main": "server.js",
+  "engines": {
+    "node": ">=16.0.0"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js"

@@ -1,0 +1,12 @@
+{
+  "artists": [
+    {
+      "nickname": "DJ KWERESL",
+      "password": "12345678",
+      "spotifyProfile": "sfsosid",
+      "approved": true,
+      "registeredAt": 1777788754066
+    }
+  ],
+  "releases": []
+}

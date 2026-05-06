@@ -1,0 +1,28 @@
+# Зависимости
+node_modules/
+npm-debug.log
+yarn-debug.log
+yarn-error.log
+
+# Локальные переменные окружения (НИКОГДА не коммитьте свои пароли и API ключи!)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Папки сборки (если вы используете инструменты сборки, например Vite, Webpack)
+dist/
+build/
+out/
+.next/
+
+# Системные файлы
+.DS_Store
+.vscode/
+.idea/
+
+# Временные файлы и загрузки (пользовательский контент)
+# ВАЖНО: Обычно загружаемые файлы не должны храниться в репозитории
+uploads/
+*.log

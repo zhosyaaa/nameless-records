@@ -13,8 +13,12 @@ const dataDir  = isVercel ? '/tmp/nr-data' : path.join(__dirname, 'data');
 const dbPath   = path.join(dataDir, 'db.json');
 const uploadDir = isVercel ? '/tmp/nr-uploads' : path.join(__dirname, 'uploads');
 
-fs.mkdirSync(dataDir,  { recursive: true });
-fs.mkdirSync(uploadDir, { recursive: true });
+try {
+    fs.mkdirSync(dataDir,  { recursive: true });
+    fs.mkdirSync(uploadDir, { recursive: true });
+} catch (error) {
+    console.log('Directory creation error:', error.message);
+}
 
 // ─── Default DB ───────────────────────────────────────────────
 const defaultDb = {
@@ -32,13 +36,22 @@ const defaultDb = {
 };
 
 async function readDb() {
-    if (!fs.existsSync(dbPath)) {
-        await fs.promises.writeFile(dbPath, JSON.stringify(defaultDb, null, 2));
+    try {
+        if (!fs.existsSync(dbPath)) {
+            await fs.promises.writeFile(dbPath, JSON.stringify(defaultDb, null, 2));
+        }
+        return JSON.parse(await fs.promises.readFile(dbPath, 'utf8'));
+    } catch (error) {
+        console.log('Database read error:', error.message);
+        return defaultDb;
     }
-    return JSON.parse(await fs.promises.readFile(dbPath, 'utf8'));
 }
 async function writeDb(data) {
-    await fs.promises.writeFile(dbPath, JSON.stringify(data, null, 2));
+    try {
+        await fs.promises.writeFile(dbPath, JSON.stringify(data, null, 2));
+    } catch (error) {
+        console.log('Database write error:', error.message);
+    }
 }
 
 // ─── Multer storage ───────────────────────────────────────────
