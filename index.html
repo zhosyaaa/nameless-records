@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nameless Records</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="stars-canvas">
+    <canvas id="star-canvas"></canvas>
+</div>
+<div class="app">
+    <!-- LOGIN -->
+    <div class="panel" id="login-panel">
+        <div class="logo">
+            <div class="logo-text">Nameless</div>
+            <div class="logo-sub">Records · Distribution</div>
+        </div>
+        <div class="divider"></div>
+
+        <div class="field">
+            <label>Никнейм</label>
+            <input id="nick" placeholder="your_artist_name" autocomplete="username">
+        </div>
+        <div class="field">
+            <label>Пароль</label>
+            <input type="password" id="artist-password" placeholder="Ваш пароль" autocomplete="current-password">
+        </div>
+        <div class="field">
+            <label>Spotify <span style="font-weight:400;letter-spacing:0;text-transform:none;font-size:.7rem">— при первой регистрации</span></label>
+            <input id="spotify" placeholder="https://open.spotify.com/artist/...">
+        </div>
+
+        <button class="btn btn-primary" onclick="auth('register')">Войти / Зарегистрироваться</button>
+
+        <div class="admin-toggle-row">
+            <span class="text-muted" style="font-size:.8rem">Администратор?</span>
+            <button class="btn-ghost" onclick="toggleAdminBox()">Войти как Admin →</button>
+        </div>
+
+        <div id="admin-box" class="hidden" style="margin-top:18px">
+            <div class="divider"></div>
+            <div class="field">
+                <label>Код администратора</label>
+                <input type="password" id="admin-code" placeholder="Admin secret">
+            </div>
+            <button class="btn btn-secondary" onclick="loginAsAdmin()">Войти как Admin</button>
+        </div>
+    </div>
+
+    <!-- DASHBOARD -->
+    <div class="panel hidden" id="dash-panel" style="width:min(100%,700px)">
+        <div class="dash-header">
+            <div>
+                <div class="dash-nick" id="dash-nick">—</div>
+                <div class="dash-role" id="dash-role">Artist</div>
+            </div>
+            <div style="display: flex; gap: 8px;">
+                <button class="btn btn-secondary btn-sm" onclick="openSettings()">Настройки</button>
+                <button class="btn btn-secondary btn-sm" onclick="logout()">Выйти</button>
+            </div>
+        </div>
+        <div class="dash-scroll" id="dash-content"></div>
+    </div>
+
+    <!-- SETTINGS MODAL -->
+    <div class="modal hidden" id="settings-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>Настройки сайта</h3>
+                <button class="modal-close" onclick="closeSettings()">×</button>
+            </div>
+            <div class="modal-body" id="settings-content"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    const canvas = document.getElementById('star-canvas');
+    const ctx = canvas.getContext('2d');
+    let stars = [];
+    function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+    function init() {
+        resize();
+        stars = [];
+        const n = Math.floor(canvas.width * canvas.height / 3200);
+        for (let i = 0; i < n; i++) stars.push({
+            x: Math.random() * canvas.width,
+            y: Math.random() * canvas.height,
+            r: Math.random() * 1.1 + 0.2,
+            speed: Math.random() * 0.004 + 0.001,
+            phase: Math.random() * Math.PI * 2
+        });
+    }
+    function draw(t) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        stars.forEach(s => {
+            const a = 0.18 + 0.55 * (0.5 + 0.5 * Math.sin(t * s.speed + s.phase));
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255,255,255,${a})`;
+            ctx.fill();
+        });
+        requestAnimationFrame(draw);
+    }
+    window.addEventListener('resize', init);
+    init();
+    requestAnimationFrame(draw);
+})();
+
+let currentUser = null;
+
+(async () => {
+    const r = await fetch('/api/me');
+    const d = await r.json();
+    if (d.user) { currentUser = d.user; showDash(); }
+})();
+
+function toggleAdminBox() { document.getElementById('admin-box').classList.toggle('hidden'); }
+
+async function auth(action) {
+    const nickname = document.getElementById('nick').value.trim();
+    const password = document.getElementById('artist-password').value;
+    const spotifyProfile = document.getElementById('spotify').value.trim();
+    const res = await fetch('/api/auth', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ nickname, password, spotifyProfile, action, roleMode:'artist' })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) { currentUser = data.user; showDash(); }
+    else alert(data.message || 'Ошибка входа');
+}
+
+async function loginAsAdmin() {
+    const nickname = document.getElementById('nick').value.trim() || 'Admin';
+    const adminCode = document.getElementById('admin-code').value;
+    const res = await fetch('/api/auth', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ nickname, adminCode, roleMode:'admin' })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) { currentUser = data.user; showDash(); }
+    else alert(data.message || 'Неверный код');
+}
+
+async function logout() {
+    await fetch('/api/logout', { method:'POST' });
+    currentUser = null;
+    document.getElementById('dash-panel').classList.add('hidden');
+    document.getElementById('login-panel').classList.remove('hidden');
+}
+
+function showDash() {
+    document.getElementById('login-panel').classList.add('hidden');
+    document.getElementById('dash-panel').classList.remove('hidden');
+    document.getElementById('dash-nick').textContent = currentUser.nickname;
+    document.getElementById('dash-role').textContent = currentUser.role === 'admin' ? 'Administrator' : 'Artist';
+    renderDash();
+}
+
+async function renderDash() {
+    const area = document.getElementById('dash-content');
+    if (currentUser.role === 'admin') await renderAdmin(area);
+    else await renderArtist(area);
+}
+
+async function renderAdmin(area) {
+    const ov = await (await fetch('/api/admin/overview')).json();
+    const stats = await (await fetch('/api/stats')).json();
+    const topArtists = await (await fetch('/api/top-artists')).json();
+    const promoCodes = await (await fetch('/api/promo-codes')).json();
+    const chatMessages = await (await fetch('/api/chat-messages')).json();
+
+    const releaseCard = (r, actions) => {
+        const coverEl = r.cover
+            ? `<img src="/uploads/${r.cover}" class="release-cover" onerror="this.outerHTML='<div class=release-cover>♪</div>'">`
+            : `<div class="release-cover">♪</div>`;
+        const audios = [['wav_main','Основной'],['wav_inst','Инструментал'],['wav_acapella','A Capella']]
+            .filter(([k]) => r[k]).map(([k,lbl]) => audioRow(r[k], lbl, r.id)).join('');
+        return `<div class="release-card" data-release-id="${r.id}">${coverEl}<div class="release-info">
+            <div class="release-title">${esc(r.trackTitle)}</div>
+            <div class="release-meta">${esc(r.artistFullName)} · ${esc(r.artistNickname)}</div>
+            ${r.genre?`<div class="release-meta">${esc(r.genre)}${r.mood?' · '+esc(r.mood):''}</div>`:''}
+            ${audios}
+            <div class="release-actions mt8">
+                <span class="badge badge-${r.status}">${statusLabel(r.status)}</span>
+                ${actions}
+            </div></div></div>`;
+    };
+
+    const artistCards = ov.pendingArtists.map(a =>
+        `<div class="artist-card"><div>
+            <div class="artist-card-name">${esc(a.nickname)}</div>
+            <div class="artist-card-spotify">${esc(a.spotifyProfile||'—')}</div>
+         </div>
+         <button class="btn btn-success btn-sm" onclick="approveArtist('${esc(a.nickname)}')">Принять</button>
+        </div>`).join('') || '<p class="text-muted">Нет новых заявок</p>';
+
+    const pendCards = ov.pendingReleases.map(r => releaseCard(r,
+        `<button class="btn btn-orange btn-sm" onclick="moderate(${r.id},'ship')">На отгрузку</button>
+         <button class="btn btn-danger btn-sm" onclick="moderate(${r.id},'reject')">Отклонить</button>`
+    )).join('') || '<p class="text-muted">Нет релизов</p>';
+
+    const shipCards = ov.onShipReleases.map(r => releaseCard(r,
+        `<button class="btn btn-success btn-sm" onclick="moderate(${r.id},'release')">Выпустить</button>`
+    )).join('') || '<p class="text-muted">Нет релизов</p>';
+
+    const relCards = ov.releasedReleases.map(r => releaseCard(r,'')).join('')
+        || '<p class="text-muted">Нет вышедших релизов</p>';
+
+    const topArtistsHtml = topArtists.map((a, i) =>
+        `<div class="artist-rank">
+            <div class="rank-number">${i+1}</div>
+            <div class="artist-info">
+                <div class="artist-name">${esc(a.name)} (@${esc(a.nickname)})</div>
+                <div class="artist-stats">${a.listens} прослушиваний · ${a.tracks} треков</div>
+            </div>
+        </div>`).join('') || '<p class="text-muted">Нет данных</p>';
+
+    const promoHtml = promoCodes.map(p =>
+        `<div class="promo-item">
+            <div>
+                <div class="promo-code">${esc(p.code)}</div>
+                <div class="promo-discount">${p.discountPercent}% скидка</div>
+            </div>
+            <div style="font-size: 0.8rem; color: var(--muted);">
+                ${p.validUntil ? new Date(p.validUntil).toLocaleDateString() : 'Бессрочно'}
+            </div>
+        </div>`).join('') || '<p class="text-muted">Нет промокодов</p>';
+
+    const chatHtml = chatMessages.map(m =>
+        `<div class="chat-message">
+            <div class="chat-nick">@${esc(m.nickname)}</div>
+            <div class="chat-text">${esc(m.message)}</div>
+        </div>`).join('') || '<p class="text-muted">Нет сообщений</p>';
+
+    area.innerHTML = `
+        <div class="stats-row">
+            <div class="stat-box"><b>${stats.totalArtists}</b><span>Артистов</span></div>
+            <div class="stat-box"><b>${stats.approvedArtists}</b><span>Одобрено</span></div>
+            <div class="stat-box"><b>${stats.totalListens}</b><span>Прослушиваний</span></div>
+        </div>
+        <div class="section-title">Топ артистов</div>
+        <div class="top-artists-list">${topArtistsHtml}</div>
+        <div class="section-title">Промокоды</div>
+        <div class="promo-list">${promoHtml}</div>
+        <div class="promo-form">
+            <input id="promo-code" placeholder="Код промокода" maxlength="10">
+            <input id="promo-discount" type="number" placeholder="Скидка %" min="1" max="100">
+            <input id="promo-valid" type="date" placeholder="Действителен до">
+            <button class="btn btn-primary" onclick="createPromoCode()">Создать промокод</button>
+        </div>
+        <div class="section-title">Чат <span style="font-weight:400">(модерируется)</span></div>
+        <div class="chat-container">${chatHtml}</div>
+        <div class="chat-input">
+            <input id="chat-message" placeholder="Сообщение..." maxlength="200">
+            <button class="btn btn-primary" onclick="sendChatMessage()">Отправить</button>
+        </div>
+        <div class="section-title">Заявки артистов</div>${artistCards}
+        <div class="section-title">На модерации</div>${pendCards}
+        <div class="section-title">На отгрузке</div>${shipCards}
+        <div class="section-title">Вышедшие</div>${relCards}`;
+}
+
+async function renderArtist(area) {
+    const me = await (await fetch('/api/me')).json();
+    if (me.user) currentUser = me.user;
+    const releases = await (await fetch('/api/my-releases')).json();
+    const stats = await (await fetch('/api/stats')).json();
+    const topArtists = await (await fetch('/api/top-artists')).json();
+    const chatMessages = await (await fetch('/api/chat-messages')).json();
+
+    const waiting = !currentUser.approved ? `
+        <div class="waiting-banner">
+            <div class="icon">✦</div>
+            <b>Заявка отправлена</b>
+            <p>Ожидаем одобрения администратора.<br>Как только вас примут — сможете загружать треки.</p>
+        </div>` : '';
+
+    const uploadForm = currentUser.approved ? `
+        <div class="upload-form">
+            <div class="section-title" style="margin-top:0">Новый релиз</div>
+            <div class="field"><label>ФИО / Stage Name</label>
+                <input id="f-fullname" placeholder="Фамилия Имя или сценическое имя"></div>
+            <div class="field"><label>Название трека</label>
+                <input id="f-title" placeholder="Track Title"></div>
+            <div class="field"><label>Жанр</label>
+                <input id="f-genre" placeholder="Hip-Hop, Pop, R&B..."></div>
+            <div class="field"><label>Mood</label>
+                <input id="f-mood" placeholder="Dark, Chill, Energetic..."></div>
+
+            <label>Обложка <span style="font-weight:400;letter-spacing:0;text-transform:none">JPG / PNG</span></label>
+            <div class="file-drop" onclick="document.getElementById('f-cover').click()">
+                <input type="file" id="f-cover" accept="image/*" onchange="previewCover(this)">
+                <div id="cover-label">Нажмите чтобы выбрать обложку</div>
+            </div>
+            <label>Основной трек <span style="font-weight:400;letter-spacing:0;text-transform:none">WAV / MP3 *</span></label>
+            <div class="file-drop" onclick="document.getElementById('f-wav-main').click()">
+                <input type="file" id="f-wav-main" accept="audio/*" onchange="setLabel(this,'label-main')">
+                <div id="label-main">Основной трек (обязательно)</div>
+            </div>
+            <label>Инструментал <span style="font-weight:400;letter-spacing:0;text-transform:none;font-size:.65rem">необязательно</span></label>
+            <div class="file-drop" onclick="document.getElementById('f-wav-inst').click()">
+                <input type="file" id="f-wav-inst" accept="audio/*" onchange="setLabel(this,'label-inst')">
+                <div id="label-inst">Инструментальная версия</div>
+            </div>
+            <label>A Capella <span style="font-weight:400;letter-spacing:0;text-transform:none;font-size:.65rem">необязательно</span></label>
+            <div class="file-drop" onclick="document.getElementById('f-wav-acap').click()">
+                <input type="file" id="f-wav-acap" accept="audio/*" onchange="setLabel(this,'label-acap')">
+                <div id="label-acap">A Capella версия</div>
+            </div>
+            <div id="upload-progress" class="hidden">
+                <p class="text-muted" id="upload-msg">Загрузка...</p>
+                <div class="progress-bar"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+            </div>
+            <button class="btn btn-primary mt16" id="upload-btn" onclick="submitRelease()">Отправить на модерацию</button>
+        </div>` : '';
+
+    const relCards = releases.map(r => {
+        const coverEl = r.cover
+            ? `<img src="/uploads/${r.cover}" class="release-cover">`
+            : `<div class="release-cover">♪</div>`;
+        const audios = [['wav_main','Основной'],['wav_inst','Инструментал'],['wav_acapella','A Capella']]
+            .filter(([k]) => r[k]).map(([k,lbl]) => audioRow(r[k], lbl, r.id)).join('');
+        return `<div class="release-card" data-release-id="${r.id}">${coverEl}<div class="release-info">
+            <div class="release-title">${esc(r.trackTitle)}</div>
+            <div class="release-meta">${esc(r.artistFullName)}</div>
+            ${r.genre?`<div class="release-meta">${esc(r.genre)}${r.mood?' · '+esc(r.mood):''}</div>`:''}
+            ${audios}
+            <div class="release-actions mt8">
+                <span class="badge badge-${r.status}">${statusLabel(r.status)}</span>
+            </div></div></div>`;
+    }).join('') || '<p class="text-muted">Пока нет релизов</p>';
+
+    const topArtistsHtml = topArtists.slice(0, 5).map((a, i) =>
+        `<div class="artist-rank">
+            <div class="rank-number">${i+1}</div>
+            <div class="artist-info">
+                <div class="artist-name">${esc(a.name)} (@${esc(a.nickname)})</div>
+                <div class="artist-stats">${a.listens} прослушиваний</div>
+            </div>
+        </div>`).join('') || '<p class="text-muted">Нет данных</p>';
+
+    const chatHtml = chatMessages.slice(-10).map(m =>
+        `<div class="chat-message">
+            <div class="chat-nick">@${esc(m.nickname)}</div>
+            <div class="chat-text">${esc(m.message)}</div>
+        </div>`).join('') || '<p class="text-muted">Нет сообщений</p>';
+
+    area.innerHTML = `${waiting}${uploadForm}
+        <div class="stats-row">
+            <div class="stat-box"><b>${stats.myReleases}</b><span>Мои релизы</span></div>
+            <div class="stat-box"><b>${stats.myListens}</b><span>Прослушиваний</span></div>
+            <div class="stat-box"><b>$${stats.estimatedRoyalties?.toFixed(2)||'0.00'}</b><span>Роялти</span></div>
+        </div>
+        <div class="section-title">Топ артистов</div>
+        <div class="top-artists-list">${topArtistsHtml}</div>
+        <div class="section-title">Чат</div>
+        <div class="chat-container">${chatHtml}</div>
+        <div class="chat-input">
+            <input id="chat-message" placeholder="Сообщение..." maxlength="200">
+            <button class="btn btn-primary" onclick="sendChatMessage()">Отправить</button>
+        </div>
+        <a href="https://t.me/your_telegram_channel" class="telegram-link" target="_blank">
+            <div class="telegram-icon">T</div>
+            Присоединиться к Telegram
+        </a>
+        <div class="section-title">Мои релизы</div>${relCards}`;
+}
+
+function audioRow(filename, label, releaseId) {
+    return `<div class="audio-row">
+        <button class="play-btn" onclick="togglePlay(this, ${releaseId})">▶</button>
+        <span>${label}</span>
+        <audio src="/uploads/${filename}"></audio>
+        <a href="/api/download/${filename}" download class="dl-link">↓ скачать</a>
+    </div>`;
+}
+
+function togglePlay(btn, releaseId) {
+    const row = btn.closest('.audio-row');
+    const audio = row.querySelector('audio');
+
+    if (audio.paused) {
+        document.querySelectorAll('audio').forEach(a => {
+            if (a !== audio) { a.pause(); const b = a.closest('.audio-row')?.querySelector('.play-btn'); if(b) b.textContent='▶'; }
+        });
+        audio.play(); btn.textContent = '⏸';
+        audio.onended = () => { btn.textContent = '▶'; };
+        // Track listen on play start
+        if (releaseId) trackListen(releaseId);
+    } else { audio.pause(); btn.textContent = '▶'; }
+}
+
+async function trackListen(releaseId) {
+    try {
+        await fetch('/api/track-listen', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ releaseId })
+        });
+    } catch (e) { console.log('Track listen failed', e); }
+}
+
+function previewCover(input) {
+    if (!input.files[0]) return;
+    document.getElementById('cover-label').innerHTML =
+        `<img src="${URL.createObjectURL(input.files[0])}" class="cover-preview"><div class="file-name">${input.files[0].name}</div>`;
+}
+function setLabel(input, id) {
+    if (input.files[0]) document.getElementById(id).innerHTML = `<div class="file-name">✓ ${input.files[0].name}</div>`;
+}
+
+async function submitRelease() {
+    const fullname = document.getElementById('f-fullname')?.value?.trim();
+    const title    = document.getElementById('f-title')?.value?.trim();
+    const genre    = document.getElementById('f-genre')?.value?.trim();
+    const mood     = document.getElementById('f-mood')?.value?.trim();
+    const cover    = document.getElementById('f-cover')?.files[0];
+    const wavMain  = document.getElementById('f-wav-main')?.files[0];
+    const wavInst  = document.getElementById('f-wav-inst')?.files[0];
+    const wavAcap  = document.getElementById('f-wav-acap')?.files[0];
+    if (!fullname) return alert('Введите ФИО / Stage Name');
+    if (!title)    return alert('Введите название трека');
+    if (!wavMain)  return alert('Загрузите основной трек');
+
+    const fd = new FormData();
+    fd.append('artistFullName', fullname);
+    fd.append('trackTitle', title);
+    fd.append('genre', genre||'');
+    fd.append('mood', mood||'');
+    if (cover)   fd.append('cover', cover);
+    fd.append('wav_main', wavMain);
+    if (wavInst) fd.append('wav_inst', wavInst);
+    if (wavAcap) fd.append('wav_acapella', wavAcap);
+
+    const progArea = document.getElementById('upload-progress');
+    const progFill = document.getElementById('progress-fill');
+    const progMsg  = document.getElementById('upload-msg');
+    const btn      = document.getElementById('upload-btn');
+    progArea.classList.remove('hidden');
+    btn.disabled = true; btn.textContent = 'Загрузка...';
+
+    await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.upload.onprogress = e => {
+            if (e.lengthComputable) {
+                const pct = Math.round(e.loaded/e.total*100);
+                progFill.style.width = pct+'%';
+                progMsg.textContent = `Загрузка... ${pct}%`;
+            }
+        };
+        xhr.onload = () => xhr.status===200 ? resolve() : reject(new Error(xhr.responseText));
+        xhr.onerror = reject;
+        xhr.open('POST','/api/upload-release');
+        xhr.send(fd);
+    }).then(() => {
+        progMsg.textContent = '✓ Отправлено на модерацию';
+        progFill.style.width = '100%';
+        setTimeout(() => renderDash(), 900);
+    }).catch(err => {
+        alert('Ошибка: ' + err.message);
+        btn.disabled = false; btn.textContent = 'Отправить на модерацию';
+        progArea.classList.add('hidden');
+    });
+}
+
+async function approveArtist(nickname) {
+    await fetch('/api/admin/approve-artist', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ nickname })
+    });
+    renderDash();
+}
+async function createPromoCode() {
+    const code = document.getElementById('promo-code').value.trim().toUpperCase();
+    const discount = document.getElementById('promo-discount').value;
+    const validUntil = document.getElementById('promo-valid').value;
+    if (!code || !discount) return alert('Заполните код и скидку');
+    await fetch('/api/promo-codes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, discountPercent: discount, validUntil: validUntil ? new Date(validUntil).toISOString() : null })
+    });
+    renderDash();
+}
+
+async function sendChatMessage() {
+    const msg = document.getElementById('chat-message').value.trim();
+    if (!msg) return;
+    await fetch('/api/chat-send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: msg })
+    });
+    document.getElementById('chat-message').value = '';
+    renderDash();
+}
+
+async function openSettings() {
+    const settings = await (await fetch('/api/user-settings')).json();
+    document.getElementById('settings-content').innerHTML = `
+        <div class="field">
+            <label>Цвет фона</label>
+            <input id="setting-bg" type="color" value="${settings.bgColor || '#0b0b0f'}">
+        </div>
+        <div class="field">
+            <label>Цвет акцента</label>
+            <input id="setting-accent" type="color" value="${settings.accentColor || '#ffffff'}">
+        </div>
+        <div class="field">
+            <label>Показывать разделы</label>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                <label><input type="checkbox" id="show-top-artists" ${settings.showSections?.includes('top-artists') ? 'checked' : ''}> Топ артистов</label>
+                <label><input type="checkbox" id="show-stats" ${settings.showSections?.includes('stats') ? 'checked' : ''}> Статистика</label>
+                <label><input type="checkbox" id="show-chat" ${settings.showSections?.includes('chat') ? 'checked' : ''}> Чат</label>
+            </div>
+        </div>
+        <button class="btn btn-primary" onclick="saveSettings()">Сохранить</button>
+    `;
+    document.getElementById('settings-modal').classList.remove('hidden');
+}
+
+function closeSettings() {
+    document.getElementById('settings-modal').classList.add('hidden');
+}
+
+async function saveSettings() {
+    const bgColor = document.getElementById('setting-bg').value;
+    const accentColor = document.getElementById('setting-accent').value;
+    const showSections = [];
+    if (document.getElementById('show-top-artists').checked) showSections.push('top-artists');
+    if (document.getElementById('show-stats').checked) showSections.push('stats');
+    if (document.getElementById('show-chat').checked) showSections.push('chat');
+
+    await fetch('/api/user-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bgColor, accentColor, showSections })
+    });
+    closeSettings();
+    // Apply settings immediately
+    applyUserSettings({ bgColor, accentColor, showSections });
+}
+
+function applyUserSettings(settings) {
+    document.documentElement.style.setProperty('--bg', settings.bgColor);
+    document.documentElement.style.setProperty('--white', settings.accentColor);
+    // Could hide/show sections based on showSections, but for now just save
+}
+
+function esc(s) {
+    return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function statusLabel(s) {
+    return {pending:'На модерации',on_ship:'На отгрузке',released:'Вышел',rejected:'Отклонён'}[s]||s;
+}
+</script>
+</body>
+</html>
